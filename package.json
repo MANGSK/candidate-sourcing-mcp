@@ -1,0 +1,28 @@
+{
+  "name": "candidate-sourcing-mcp",
+  "version": "0.1.0",
+  "description": "Personal MCP server for sourcing candidates worldwide: search people, find work emails and LinkedIn profiles across Apollo, People Data Labs and Hunter, with spend controls and a local candidate database.",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "bin": {
+    "candidate-sourcing-mcp": "dist/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/src/index.js",
+    "test": "npm run build && node --test --disable-warning=ExperimentalWarning dist/test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2"
+  }
+}

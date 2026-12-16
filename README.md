@@ -1,0 +1,129 @@
+# candidate-sourcing-mcp
+
+A personal MCP server for sourcing candidates worldwide. Ask your AI assistant (Claude Desktop, Claude Code, Cursor and others) to *find senior Go engineers in Berlin and Warsaw*, then *get work emails and LinkedIn profiles for the top 10*. It searches people databases, works through providers in turn until it finds each person's email, keeps every candidate in a local database, and never spends past the limits you set.
+
+It is modeled on Monid's agent-facing design (discover → inspect → run, cost caps, repeat-safe runs, hints) but cut down for one user. You use **your own provider accounts and keys**, so there is no wallet, markup or multi-tenant layer.
+
+## What it does
+
+| Tool | Cost | What it does |
+|---|---|---|
+| `sourcing_discover` | free | Search the endpoint catalog in plain words; shows price and whether the key is set |
+| `sourcing_inspect` | free | An endpoint's input JSON schema, price and billing notes |
+| `sourcing_run` | paid* | Call an endpoint; every person returned is saved and de-duplicated |
+| `sourcing_find_contact` | paid* | For one candidate: try Apollo → Hunter → PDL until the email/LinkedIn is found, within `maxCost` |
+| `sourcing_get_run` / `sourcing_list_runs` | free | Run history, raw provider output (in slices) |
+| `sourcing_spend` | free | Spend today and this month against your budgets |
+| `candidates_list` / `_get` / `_update` | free | Your candidate pipeline: filter, status, notes, project |
+| `candidates_export` | free | CSV of any filtered list |
+| `candidates_delete` | free | Erase a person, including the raw run data that mentioned them |
+
+\* Charged by the provider to your account. Apollo people search uses no credits.
+
+### Providers and endpoints
+
+| Provider | Endpoint | Use | Default price used for estimates |
+|---|---|---|---|
+| Apollo.io (`APOLLO_API_KEY`, master key) | `/people/search` | Find people by title, location, seniority, keywords, employer: global | $0 |
+| | `/people/enrich` | Work email + LinkedIn for one person | $0.03 per match |
+| People Data Labs (`PDL_API_KEY`) | `/person/search` | Search ~3B profiles by title, skills, country, city, employer, or SQL | $0.28 per record |
+| | `/person/enrich` | Full profile for one person (LinkedIn URL or name + company) | $0.28 per match |
+| Hunter.io (`HUNTER_API_KEY`) | `/email-finder` | Name + company domain → work email with confidence | $0.03 per email found |
+| | `/email-verifier` | Will this address deliver? | $0.01 per call |
+
+The prices are **placeholders**. Put what you actually pay on your plans in `~/.candidate-sourcing/prices.json`, so budgets and `maxCost` are accurate:
+
+```json
+{ "apollo /people/enrich": 0.025, "pdl /person/search": 0.10, "pdl /person/enrich": 0.10, "hunter /email-finder": 0.0245 }
+```
+
+You only need the providers you want. Endpoints without a key show `available: false` and are skipped by `sourcing_find_contact`. A good cheap start is **Apollo alone**: free search plus one credit per email.
+
+## Setup
+
+Requires Node.js 22.13 or later (it uses the built-in `node:sqlite`).
+
+```bash
+npm install
+```
+
+```bash
+npm run build
+```
+
+```bash
+npm test
+```
+
+### Claude Desktop / Claude Code
+
+Add to your MCP config (Claude Desktop: `claude_desktop_config.json`; Claude Code: `claude mcp add` or `.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "candidate-sourcing": {
+      "command": "node",
+      "args": ["--disable-warning=ExperimentalWarning", "/absolute/path/to/candidate-sourcing-mcp/dist/src/index.js"],
+      "env": {
+        "APOLLO_API_KEY": "…",
+        "HUNTER_API_KEY": "…",
+        "PDL_API_KEY": "…",
+        "SOURCING_DAILY_BUDGET_USD": "5",
+        "SOURCING_MONTHLY_BUDGET_USD": "50"
+      }
+    }
+  }
+}
+```
+
+### Settings (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `APOLLO_API_KEY`, `PDL_API_KEY`, `HUNTER_API_KEY` | none | Provider keys; any subset |
+| `SOURCING_DAILY_BUDGET_USD` / `SOURCING_MONTHLY_BUDGET_USD` | 5 / 50 | Runs that would pass these are `BLOCKED` before the provider is called |
+| `SOURCING_WATERFALL` | `apollo,hunter,pdl` | Provider order for `sourcing_find_contact` |
+| `SOURCING_DATA_DIR` | `~/.candidate-sourcing` | Database, `prices.json`, CSV exports |
+| `SOURCING_PRICES_FILE` | `<data dir>/prices.json` | Price overrides |
+| `SOURCING_TIMEOUT_MS` | 60000 | Per-call timeout (`TIMED_OUT`) |
+| `SOURCING_DEMO` | off | `1` adds a `demo` provider with fake example.com people, for trying it without keys |
+
+## Example session
+
+> Find 10 senior backend engineers with Go in Germany or Poland, for project "Go EU".
+
+The assistant calls `sourcing_discover`, then runs `apollo /people/search` (free) with `person_titles: ["backend engineer", "go developer"]`, `person_locations: ["Germany", "Poland"]`, `person_seniorities: ["senior"]`, `project: "Go EU"`. Ten candidates are saved.
+
+> Get work emails and LinkedIn for the first five, verify them, up to $0.50 total.
+
+It calls `sourcing_find_contact` on each with `maxCost: 0.1, verify: true`, then `candidates_export {project: "Go EU", hasEmail: true}`.
+
+## How it works
+
+- **Spend safety.** Every paid endpoint has a price model (per call, per record, per match). Before calling, the server estimates the cost (price × units, e.g. PDL `size`). It refuses with `MAX_COST_EXCEEDED` above the caller's `maxCost`, and records a `BLOCKED` run above your daily or monthly budget. Actual cost is booked on billed units: a no-match 404 is $0. `idempotencyKey` returns the earlier run instead of paying twice.
+- **One candidate per person.** Results from every provider are normalized into one shape and merged by LinkedIn URL (canonicalized), email, or provider id. Fuller values replace partial ones (Apollo search's "S." surname). PDL's hidden contact fields (`true` instead of a value) and Apollo's `email_not_unlocked` placeholders are dropped.
+- **Provenance.** Each email keeps the provider and date it came from; each candidate keeps the runs that returned it (`candidates_get`).
+- **Storage.** A single SQLite file in your data folder. Raw provider responses are kept for audit and readable in slices with `sourcing_get_run`.
+
+## Compliance: read before contacting people
+
+- **LinkedIn**: this server does not scrape LinkedIn. Scraping breaks LinkedIn's terms and has led to lawsuits (Proxycurl shut down in 2025). Profile URLs come from licensed data providers. Contact people through their email or through LinkedIn yourself.
+- **GDPR (EU/UK) and similar laws** (India's DPDP Act, Brazil's LGPD, California's CCPA): recruiting outreach is usually done under *legitimate interest*. When you collect someone's data from a third party, GDPR Art. 14 requires you to tell them within a month, at the latest in your first message: who you are, why you have their data, where it came from (`candidates_get` shows the source), and how to opt out. Delete on request with `candidates_delete` (`purgeRuns: true`). Prefer work emails over personal ones.
+- **Email laws**: send individual, relevant messages, not bulk campaigns. Honour opt-outs (CAN-SPAM, CASL in Canada is opt-in).
+- **Provider terms**: each provider's terms govern how you may use and store its data. Some limit storage or re-sharing.
+
+This is general information, not legal advice. Check what applies in the countries you hire in.
+
+## Compared with Monid
+
+Kept: catalog discover/inspect/run, price models, `maxCost`, idempotency keys, tags, budgets → `BLOCKED`, hints, output slicing, and errors written for agents.
+Dropped (not needed for one user): OAuth and multi-workspace, wallet and top-ups, promo codes, disputes, provisioned resources, async runs and stopping (these provider APIs answer in seconds), health telemetry, x402.
+Added for recruiting: a candidate database with de-duplication, pipeline status, CSV export, contact lookup across providers, and erasure.
+
+## Ideas for later
+
+- More providers: ContactOut, RocketReach, Lusha (LinkedIn → email), and Monid itself as one more upstream.
+- A `/v1` Streamable HTTP transport with a bearer token, to use it from claude.ai or your phone.
+- Bulk enrichment endpoints (Apollo `bulk_match`, PDL bulk) for big batches.
+- An outreach log (sent, replied, opted out) with automatic suppression.
