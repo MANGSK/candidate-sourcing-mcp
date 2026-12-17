@@ -261,6 +261,17 @@ export class Engine {
     return endpoint && input ? { endpoint, input } : null;
   }
 
+  /** Estimated cost in micro-dollars of this provider's lookup for this candidate, with prices.json applied. */
+  private estimateFor(provider: string, c: StoredCandidate, want: string[]): number {
+    const call = this.callFor(provider, c, want);
+    const endpoint = call?.endpoint ?? this.enrichEndpoint(provider);
+    if (!endpoint) return Number.MAX_SAFE_INTEGER;
+    const { def } = this.catalog.get(provider, endpoint);
+    const parsed = call ? def.input.safeParse(call.input) : null;
+    const units = parsed?.success ? def.estimateUnits(parsed.data) : 1;
+    return toMicros(this.catalog.price(def).usd) * units;
+  }
+
   private enrichEndpoint(provider: string): string | null {
     return ({ apollo: "/people/enrich", hunter: "/email-finder", pdl: "/person/enrich", contactout: "/people/linkedin", rocketreach: "/person/lookup", lusha: "/person", snov: "/emails-by-name" } as Record<string, string>)[provider] ?? null;
   }
@@ -274,7 +285,13 @@ export class Engine {
     if (!c) throw new SourcingError("NOT_FOUND", `Candidate ${opts.candidateId} not found.`);
     const steps: Record<string, unknown>[] = [];
     let spent = 0;
-    const order = (opts.providers?.length ? opts.providers : this.config.waterfall).filter((s) => this.catalog.provider(s));
+    let order = (opts.providers?.length ? opts.providers : this.config.waterfall).filter((s) => this.catalog.provider(s));
+    // With no order given by the caller or SOURCING_WATERFALL, cheapest first (ties keep the default order).
+    const byPrice = !opts.providers?.length && this.config.waterfallByPrice;
+    if (byPrice) {
+      const cost = new Map(order.map((s) => [s, this.estimateFor(s, c!, opts.want)]));
+      order = [...order].sort((a, b) => cost.get(a)! - cost.get(b)!);
+    }
 
     if (!hasWanted(c, opts.want)) {
       for (const slug of order) {
@@ -325,6 +342,6 @@ export class Engine {
       }
     }
 
-    return { found: hasWanted(c, opts.want), want: opts.want, totalCostUsd: spent, steps, candidate: compactCandidate(c) };
+    return { found: hasWanted(c, opts.want), want: opts.want, order: byPrice ? "cheapest first" : "as given", totalCostUsd: spent, steps, candidate: compactCandidate(c) };
   }
 }

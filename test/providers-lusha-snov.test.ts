@@ -162,7 +162,7 @@ describe("Lusha and Snov.io providers", () => {
     assert.equal(data.found, true);
     assert.deepEqual(
       data.steps.map((s: any) => [s.provider, s.skipped ?? s.endpoint]),
-      [["apollo", "not configured (APOLLO_API_KEY)"], ["hunter", "not configured (HUNTER_API_KEY)"], ["snov", "/emails-by-name"]],
+      [["snov", "/emails-by-name"]], // cheapest first, and it finds the email
     );
     assert.equal(data.candidate.emails[0].address, "lin.wei@acme.cn");
   });

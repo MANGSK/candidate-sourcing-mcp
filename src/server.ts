@@ -148,7 +148,7 @@ export function createServer(config: Config, opts: { fetch?: typeof fetch } = {}
     {
       title: "Find a candidate's email and LinkedIn",
       description:
-        "For one saved candidate, try providers in order (default Apollo, Hunter, Snov.io, ContactOut, Lusha, RocketReach, PDL) until the wanted contact details are found, spending at most maxCost in total. Skips providers that lack a key or enough identifying data. Can cost money: get approval first.",
+        "For one saved candidate, try providers cheapest first (by the prices in the catalog and prices.json; SOURCING_WATERFALL or `providers` sets a fixed order instead) until the wanted contact details are found, spending at most maxCost in total. Skips providers that lack a key or enough identifying data. Can cost money: get approval first.",
       inputSchema: {
         candidateId: z.string().min(1),
         want: z.array(z.enum(["work_email", "personal_email", "any_email", "linkedin"])).min(1).default(["work_email", "linkedin"]),

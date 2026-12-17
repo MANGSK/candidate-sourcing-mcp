@@ -11,7 +11,7 @@ It is modeled on Monid's agent-facing design (discover → inspect → run, cost
 | `sourcing_discover` | free | Search the endpoint catalog in plain words; shows price and whether the key is set |
 | `sourcing_inspect` | free | An endpoint's input JSON schema, price and billing notes |
 | `sourcing_run` | paid* | Call an endpoint; every person returned is saved and de-duplicated |
-| `sourcing_find_contact` | paid* | For one candidate: try Apollo → Hunter → Snov.io → ContactOut → Lusha → RocketReach → PDL until the email/LinkedIn is found, within `maxCost` |
+| `sourcing_find_contact` | paid* | For one candidate: try providers from cheapest to most expensive until the email/LinkedIn is found, within `maxCost` |
 | `sourcing_get_run` / `sourcing_list_runs` | free | Run history, raw provider output (in slices) |
 | `sourcing_spend` | free | Spend today and this month against your budgets |
 | `candidates_list` / `_get` / `_update` | free | Your candidate pipeline: filter, status, notes, project |
@@ -57,7 +57,7 @@ You only need the providers you want. Endpoints without a key show `available: f
 - **People by seniority, location and company size across all companies:** Snov.io `/database-search` (experimental: test one call before relying on it).
 - **Work emails:** Apollo enrichment, then Hunter or Snov.io (both cheap; they need the name and company domain).
 - **From a LinkedIn URL:** ContactOut is the most direct; Lusha and RocketReach also return graded emails and phone numbers.
-- `sourcing_find_contact` skips any provider that lacks a key or the data it needs (ContactOut needs a LinkedIn URL), and stops at the first one that finds what you asked for. People found by a Lusha or Snov.io search are looked up by the id that search gave them, which is more exact than matching by name.
+- `sourcing_find_contact` tries providers from cheapest to most expensive, by the prices in `prices.json` (at the built-in prices: Snov.io, Apollo, Hunter, ContactOut, Lusha, PDL, RocketReach). It skips any provider that lacks a key or the data it needs (ContactOut needs a LinkedIn URL), and stops at the first one that finds what you asked for. People found by a Lusha or Snov.io search are looked up by the id that search gave them, which is more exact than matching by name.
 
 ## Setup
 
@@ -109,7 +109,7 @@ Add to your MCP config (Claude Desktop: `claude_desktop_config.json`; Claude Cod
 | `APOLLO_API_KEY`, `PDL_API_KEY`, `HUNTER_API_KEY`, `CONTACTOUT_API_KEY`, `ROCKETREACH_API_KEY`, `LUSHA_API_KEY` | none | Provider keys; any subset |
 | `SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET` | none | Snov.io API credentials (Snov.io → Settings → API); both are needed |
 | `SOURCING_DAILY_BUDGET_USD` / `SOURCING_MONTHLY_BUDGET_USD` | 5 / 50 | Runs that would pass these are `BLOCKED` before the provider is called |
-| `SOURCING_WATERFALL` | `apollo,hunter,snov,contactout,lusha,rocketreach,pdl` | Provider order for `sourcing_find_contact` (cheapest first by default) |
+| `SOURCING_WATERFALL` | none (cheapest first) | A fixed provider order for `sourcing_find_contact`, e.g. `apollo,hunter,pdl`. When unset, providers are tried from lowest to highest estimated cost, using your `prices.json` prices |
 | `SOURCING_DATA_DIR` | `~/.candidate-sourcing` | Database, `prices.json`, CSV exports |
 | `SOURCING_PRICES_FILE` | `<data dir>/prices.json` | Price overrides |
 | `SOURCING_TIMEOUT_MS` | 60000 | Per-call timeout (`TIMED_OUT`) |

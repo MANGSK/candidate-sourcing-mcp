@@ -172,7 +172,9 @@ describe("candidate-sourcing MCP server", () => {
   it("find_contact stops at Apollo when it has the email and LinkedIn", async () => {
     const { data } = await call("sourcing_find_contact", { candidateId: anna, maxCost: 0.2 });
     assert.equal(data.found, true);
-    assert.equal(data.steps.length, 1);
+    assert.equal(data.order, "cheapest first");
+    // Snov.io ($0.02) is cheapest but has no key here, so it is skipped; Apollo ($0.03) finds it.
+    assert.deepEqual(data.steps.map((s: any) => [s.provider, s.skipped ? "skipped" : s.endpoint]), [["snov", "skipped"], ["apollo", "/people/enrich"]]);
     assert.equal(data.totalCostUsd, 0.03);
     assert.equal(data.candidate.name, "Anna Schmidt");
     assert.equal(data.candidate.linkedin_url, "https://www.linkedin.com/in/anna-schmidt-123");
@@ -182,7 +184,7 @@ describe("candidate-sourcing MCP server", () => {
   it("find_contact falls through to Hunter and verifies", async () => {
     const { data } = await call("sourcing_find_contact", { candidateId: ravi, maxCost: 0.2, verify: true });
     assert.equal(data.found, true);
-    assert.deepEqual(data.steps.map((s: any) => s.provider + (s.endpoint ?? "")), ["apollo/people/enrich", "hunter/email-finder", "hunter/email-verifier"]);
+    assert.deepEqual(data.steps.map((s: any) => s.provider + (s.endpoint ?? "")), ["snov", "apollo/people/enrich", "hunter/email-finder", "hunter/email-verifier"]);
     assert.equal(data.candidate.emails[0].address, "ravi@globex.in"); // Apollo's locked placeholder was ignored
     assert.equal(data.candidate.emails[0].verification, "valid");
     assert.equal(data.candidate.emails[0].confidence, "high");

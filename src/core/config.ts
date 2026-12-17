@@ -11,6 +11,8 @@ export interface Config {
   prices: Record<string, number>;
   /** Provider order for sourcing_find_contact. */
   waterfall: string[];
+  /** True unless SOURCING_WATERFALL is set: find_contact then tries providers cheapest first. */
+  waterfallByPrice: boolean;
   apiKeys: Record<string, string | undefined>;
   demo: boolean;
   timeoutMs: number;
@@ -38,6 +40,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     monthlyBudgetUsd: num(env.SOURCING_MONTHLY_BUDGET_USD, 50),
     prices,
     waterfall: (env.SOURCING_WATERFALL || "apollo,hunter,snov,contactout,lusha,rocketreach,pdl").split(",").map((s) => s.trim()).filter(Boolean),
+    waterfallByPrice: !env.SOURCING_WATERFALL,
     apiKeys: {
       APOLLO_API_KEY: env.APOLLO_API_KEY,
       PDL_API_KEY: env.PDL_API_KEY,
