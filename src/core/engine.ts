@@ -253,6 +253,9 @@ export class Engine {
     if (provider === "snov" && c.provider_ids.snov_prospect && want.some((w) => w === "work_email" || w === "any_email")) {
       return { endpoint: "/prospect-email", input: { prospect_hash: c.provider_ids.snov_prospect } };
     }
+    if (provider === "snov" && c.provider_ids.snov_db_prospect && want.some((w) => w === "work_email" || w === "any_email")) {
+      return { endpoint: "/db-prospect-email", input: { prospect_hash: c.provider_ids.snov_db_prospect } };
+    }
     const endpoint = this.enrichEndpoint(provider);
     const input = endpoint ? this.inputFor(provider, c, want) : null;
     return endpoint && input ? { endpoint, input } : null;

@@ -29,13 +29,26 @@ async function accessToken(ctx: ExecContext): Promise<{ token?: string; status: 
 
 const fail = (httpStatus: number, output: unknown, error: string | undefined): ExecResult => ({ httpStatus, output, billedUnits: 0, candidates: [], error });
 
+function isSnovUrl(u: string): boolean {
+  try {
+    const x = new URL(u);
+    return x.protocol === "https:" && x.hostname === "api.snov.io";
+  } catch {
+    return false;
+  }
+}
+
+/** Last path segment of a Snov.io link, if it looks like a hash. */
+function hashFromLink(v: unknown): string | undefined {
+  const last = str(v)?.split("?")[0].split("/").filter(Boolean).pop();
+  return last && HASH.test(last) ? last : undefined;
+}
+
 /** The task hash a Snov.io /start call returns, in data, meta, or as the last segment of links.result. */
 function taskHash(json: any): string | undefined {
   const direct = str(json?.data?.task_hash) ?? str(json?.meta?.task_hash) ?? str(json?.task_hash);
   if (direct) return direct;
-  const link = str(json?.links?.result);
-  const last = link?.split("?")[0].split("/").filter(Boolean).pop();
-  return last && HASH.test(last) ? last : undefined;
+  return hashFromLink(json?.links?.result);
 }
 
 /**
@@ -61,10 +74,13 @@ async function runTask(
   if (started.status < 200 || started.status >= 300 || !hash) {
     return { ok: false, result: fail(started.status, started.json, errorText(started.json, started.status) ?? "Snov.io returned no task hash.") };
   }
+  // Snov.io names the result URL in links.result; use it when it is on api.snov.io, else build it.
+  const link = str(started.json?.links?.result);
+  const url = link && isSnovUrl(link) ? link : resultUrl(hash);
   let res = { status: 0, json: null as any };
   const deadline = Date.now() + MAX_WAIT_MS;
   for (;;) {
-    res = await requestJson(ctx, resultUrl(hash), { headers });
+    res = await requestJson(ctx, url, { headers });
     const state = String(res.json?.status ?? "").toLowerCase().replace(" ", "_");
     if (res.status !== 200 || (state && state !== "in_progress") || Date.now() > deadline) break;
     await sleep(ctx.pollMs, ctx.signal);
@@ -182,8 +198,7 @@ const prospects: EndpointDef<typeof prospectsInput> = {
       c.title = str(p.position);
       c.company_domain = domain;
       c.linkedin_url = canonicalLinkedin(p.source_page ?? p.linkedin);
-      const link = str(p.search_emails_start)?.split("?")[0].split("/").filter(Boolean).pop();
-      const hash = str(p.prospect_hash) ?? (link && HASH.test(link) ? link : undefined);
+      const hash = str(p.prospect_hash) ?? hashFromLink(p.search_emails_start);
       if (hash) c.provider_ids.snov_prospect = hash;
       return c;
     });
@@ -230,10 +245,153 @@ const prospectEmail: EndpointDef<typeof prospectEmailInput> = {
   docUrl: "https://snov.io/knowledgebase/how-to-use-domain-search-api/",
 };
 
+// ---------- database search (all companies) ----------
+
+const MANAGEMENT = ["c_level", "vp_level", "director_level", "manager_level", "staff"] as const;
+const SIZES = ["Self", "1-10", "11-50", "51-200", "201-500", "501-1000", "1001-5000", "5001-10000", "10001+"] as const;
+
+const dbLocation = z.union([
+  z.string().min(1),
+  z.object({ locality: z.string().min(1), location_type: z.enum(["city", "state", "country", "region", "subregion"]) }),
+]);
+
+const dbSearchInput = z.object({
+  job_titles: z.array(z.string().min(1)).max(20).optional().describe("Job titles; several variations widen the match, e.g. ['Backend Engineer', 'Backend Developer']."),
+  exclude_job_titles: z.array(z.string().min(1)).max(20).optional(),
+  management_levels: z.array(z.enum(MANAGEMENT)).optional(),
+  locations: z
+    .array(dbLocation)
+    .max(20)
+    .optional()
+    .describe("Plain names are treated as countries ('Poland'); or give {locality: 'Pune', location_type: 'city'}."),
+  industries: z.array(z.string().min(1)).max(20).optional(),
+  company_sizes: z.array(z.enum(SIZES)).optional(),
+  filters: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Advanced: Snov.io's raw filters object, merged over the fields above (e.g. {\"prospect\": {\"job_titles\": {\"include\": [...]}}})."),
+  page: z.number().int().min(1).default(1),
+});
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function deepMerge(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = isPlainObject(v) && isPlainObject(out[k]) ? deepMerge(out[k] as Record<string, unknown>, v) : v;
+  return out;
+}
+
+export function buildDbFilters(i: z.output<typeof dbSearchInput>): Record<string, unknown> {
+  const prospect: Record<string, unknown> = {};
+  const company: Record<string, unknown> = {};
+  if (i.job_titles?.length || i.exclude_job_titles?.length) {
+    prospect.job_titles = { ...(i.job_titles?.length ? { include: i.job_titles } : {}), ...(i.exclude_job_titles?.length ? { exclude: i.exclude_job_titles } : {}) };
+  }
+  if (i.management_levels?.length) prospect.management_levels = { include: i.management_levels };
+  if (i.locations?.length) {
+    prospect.locations = { include: i.locations.map((l) => (typeof l === "string" ? { locality: l, location_type: "country" } : l)) };
+  }
+  if (i.industries?.length) company.industries = { include: i.industries };
+  if (i.company_sizes?.length) company.size = { include: i.company_sizes };
+  const built: Record<string, unknown> = {};
+  if (Object.keys(prospect).length) built.prospect = prospect;
+  if (Object.keys(company).length) built.company = company;
+  return i.filters ? deepMerge(built, i.filters) : built;
+}
+
+/** Snov.io database records: field names vary, so read the common spellings. */
+function dbProspectToCandidate(p: any): CandidateRecord {
+  const c = emptyCandidate();
+  c.first_name = str(p.first_name) ?? str(p.firstName);
+  c.last_name = str(p.last_name) ?? str(p.lastName);
+  c.full_name = str(p.name) ?? str(p.full_name) ?? ([c.first_name, c.last_name].filter(Boolean).join(" ") || undefined);
+  c.title = str(p.job_title) ?? str(p.position) ?? str(p.title);
+  const co = isPlainObject(p.company) ? (p.company as any) : {};
+  c.company = str(co.name) ?? str(p.company_name) ?? (typeof p.company === "string" ? str(p.company) : undefined);
+  c.company_domain = domainOf(co.domain ?? co.site ?? p.company_domain ?? p.domain);
+  c.location = str(p.location) ?? ([str(p.locality), str(p.country)].filter(Boolean).join(", ") || undefined);
+  c.country = str(p.country);
+  c.linkedin_url = canonicalLinkedin(p.linkedin ?? p.linkedin_url ?? p.source_page ?? p.social?.linkedin);
+  for (const e of Array.isArray(p.emails) ? p.emails : []) {
+    if (typeof e === "string") pushEmail(c, e, "work");
+    else if (["valid", "unknown", undefined].includes(e?.smtp_status)) pushEmail(c, e?.email, "work", { verification: str(e?.smtp_status) });
+  }
+  const hash = str(p.prospect_hash) ?? str(p.hash) ?? hashFromLink(p.email_and_hidden_info_reveal ?? p.search_emails_start);
+  if (hash) c.provider_ids.snov_db_prospect = hash;
+  return c;
+}
+
+const dbSearch: EndpointDef<typeof dbSearchInput> = {
+  provider: "snov",
+  endpoint: "/database-search",
+  title: "Snov.io database search (experimental)",
+  description: "Search Snov.io's whole prospect database by job title, seniority, location, industry and company size. Returns people with a reveal handle; emails need /db-prospect-email.",
+  summary:
+    "Starts a Snov.io Database Search task (POST /v2/database-search/prospects/start with {filters, page}) and polls its result. Filters are built as filters.prospect.job_titles / management_levels / locations and filters.company.industries / size, following Snov.io's API reference as found by search; the exact nesting is not confirmed against a live call. If Snov.io rejects or ignores a filter, pass its raw filters object in `filters`, which is merged over the built one. A filter matches any of its values; all filters must match. Each result keeps a reveal handle (provider_ids.snov_db_prospect) for sourcing_find_contact or snov /db-prospect-email. Some Snov.io plans do not include database search over the API (403).",
+  keywords: ["find", "search", "people", "candidates", "database", "prospects", "title", "seniority", "location", "industry", "global", "recruit", "source", "hire", "talent"],
+  tags: ["search", "people", "experimental"],
+  readonly: true,
+  price: { type: "PER_CALL", usd: 0.02, note: "Assumed one Snov.io credit per search page; set your plan's price in prices.json." },
+  input: dbSearchInput,
+  estimateUnits: () => 1,
+  async execute(i, ctx) {
+    const task = await runTask(
+      ctx,
+      { path: "/v2/database-search/prospects/start", body: JSON.stringify({ filters: buildDbFilters(i), page: i.page }), contentType: "application/json" },
+      (hash) => `${BASE}/v2/database-search/prospects/result/${encodeURIComponent(hash)}`,
+    );
+    if (!task.ok) return task.result;
+    const d = task.json?.data;
+    const rows: any[] = Array.isArray(d?.prospects) ? d.prospects : Array.isArray(d) ? d : Array.isArray(task.json?.prospects) ? task.json.prospects : [];
+    return { httpStatus: 200, output: task.json, billedUnits: 1, candidates: rows.map(dbProspectToCandidate) };
+  },
+  docUrl: "https://snov.io/api",
+  hints: { "find their emails": "Call sourcing_find_contact per candidate, or snov /db-prospect-email with provider_ids.snov_db_prospect." },
+};
+
+const dbRevealInput = z.object({
+  prospect_hash: z.string().regex(HASH).describe("provider_ids.snov_db_prospect from a /database-search result."),
+});
+
+const dbReveal: EndpointDef<typeof dbRevealInput> = {
+  provider: "snov",
+  endpoint: "/db-prospect-email",
+  title: "Snov.io database prospect email (experimental)",
+  description: "Reveal the email (and hidden details) of a person found by Snov.io /database-search. Billed per email found.",
+  summary:
+    "Starts POST /v2/database-search/prospects/search-emails/start/{prospect_hash} and polls the result link Snov.io returns. Keeps emails whose smtp_status is valid or unknown and fills in any revealed name or LinkedIn URL. Billed one credit per such email (assumed, as for Snov.io's other email lookups).",
+  keywords: ["email", "reveal", "prospect", "database", "contact"],
+  tags: ["email", "experimental"],
+  readonly: true,
+  price: { type: "PER_MATCH", usd: 0.02, note: "Assumed one Snov.io credit per email found. Set your plan's price in prices.json." },
+  input: dbRevealInput,
+  estimateUnits: () => 1,
+  async execute(i, ctx) {
+    const task = await runTask(
+      ctx,
+      { path: `/v2/database-search/prospects/search-emails/start/${encodeURIComponent(i.prospect_hash)}`, body: "", contentType: "application/x-www-form-urlencoded" },
+      (hash) => `${BASE}/v2/database-search/prospects/search-emails/result/${encodeURIComponent(hash)}`,
+    );
+    if (!task.ok) return task.result;
+    const d = task.json?.data;
+    const profile = isPlainObject(d?.prospect) ? d.prospect : isPlainObject(d) ? d : {};
+    const c = dbProspectToCandidate({ ...profile, emails: undefined });
+    for (const f of usableEmails(d?.emails ?? task.json?.emails ?? profile.emails)) {
+      pushEmail(c, f.email, "work", { verification: f.smtp_status, confidence: f.smtp_status === "valid" ? "high" : "low" });
+    }
+    c.provider_ids.snov_db_prospect = i.prospect_hash;
+    const found = c.emails.length;
+    return { httpStatus: 200, output: task.json, billedUnits: found, candidates: found || c.linkedin_url ? [c] : [] };
+  },
+  docUrl: "https://snov.io/api",
+};
+
 export const snov: ProviderDef = {
   slug: "snov",
   name: "Snov.io",
   envKey: "SNOV_API_KEY",
   setup: "Set SNOV_CLIENT_ID and SNOV_CLIENT_SECRET (from Snov.io Settings, API) in the server's environment.",
-  endpoints: [prospects, prospectEmail, finder],
+  endpoints: [prospects, prospectEmail, dbSearch, dbReveal, finder],
 };

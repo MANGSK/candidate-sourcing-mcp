@@ -32,6 +32,8 @@ It is modeled on Monid's agent-facing design (discover → inspect → run, cost
 | | `/email-verifier` | Will this address deliver? | $0.01 per call |
 | ContactOut (`CONTACTOUT_API_KEY`) | `/people/linkedin` | LinkedIn URL → work and personal emails (phones optional) | $0.10 per email found, +$0.10 when phones found |
 | Snov.io (`SNOV_CLIENT_ID` + `SNOV_CLIENT_SECRET`) | `/prospects-by-domain` | People at a company (domain, optional job titles) with LinkedIn URLs | $0.02 per request |
+| Snov.io | `/database-search` *(experimental)* | People across all companies by job title, seniority, location, industry and company size; `filters` takes Snov.io's raw filter object for anything else | $0.02 per request |
+| Snov.io | `/db-prospect-email` *(experimental)* | Email (and LinkedIn) of a person found by `/database-search` | $0.02 per email found |
 | | `/prospect-email` | Work email for a person from `/prospects-by-domain` | $0.02 per email found |
 | | `/emails-by-name` | Name + company domain → work email with an SMTP check | $0.02 per email returned |
 | Lusha (`LUSHA_API_KEY`) | `/prospecting/search` | Find people by title, location, seniority, department, worldwide | $0 |
@@ -52,6 +54,7 @@ You only need the providers you want. Endpoints without a key show `available: f
 
 - **Finding people:** Apollo or Lusha search (both free), RocketReach search, or PDL for skill-based search and SQL.
 - **People at specific companies:** Snov.io `/prospects-by-domain` (e.g. engineers at razorpay.com).
+- **People by seniority, location and company size across all companies:** Snov.io `/database-search` (experimental: test one call before relying on it).
 - **Work emails:** Apollo enrichment, then Hunter or Snov.io (both cheap; they need the name and company domain).
 - **From a LinkedIn URL:** ContactOut is the most direct; Lusha and RocketReach also return graded emails and phone numbers.
 - `sourcing_find_contact` skips any provider that lacks a key or the data it needs (ContactOut needs a LinkedIn URL), and stops at the first one that finds what you asked for. People found by a Lusha or Snov.io search are looked up by the id that search gave them, which is more exact than matching by name.
@@ -148,7 +151,6 @@ Added for recruiting: a candidate database with de-duplication, pipeline status,
 ## Ideas for later
 
 - More providers: Kaspr, Prospeo, and Monid itself as one more upstream.
-- Snov.io's database search (filters across all companies), once its filter format is confirmed.
 - ContactOut's free status checks (is there a work email for this profile?) before spending a credit.
 - A `/v1` Streamable HTTP transport with a bearer token, to use it from claude.ai or your phone.
 - Bulk enrichment endpoints (Apollo `bulk_match`, PDL bulk) for big batches.
