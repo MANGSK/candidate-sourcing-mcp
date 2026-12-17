@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { apollo } from "../providers/apollo.js";
+import { contactout } from "../providers/contactout.js";
 import { demo } from "../providers/demo.js";
 import { hunter } from "../providers/hunter.js";
 import { pdl } from "../providers/pdl.js";
+import { rocketreach } from "../providers/rocketreach.js";
 import type { Config } from "./config.js";
 import { type EndpointDef, type Price, type ProviderDef, SourcingError } from "./types.js";
 
@@ -20,7 +22,7 @@ export class Catalog {
   readonly providers: ProviderDef[];
 
   constructor(private config: Config) {
-    this.providers = [apollo, pdl, hunter, ...(config.demo ? [demo] : [])];
+    this.providers = [apollo, pdl, hunter, contactout, rocketreach, ...(config.demo ? [demo] : [])];
   }
 
   provider(slug: string): ProviderDef | undefined {

@@ -8,7 +8,7 @@ import { compactCandidate, Engine } from "./core/engine.js";
 import { Store } from "./core/store.js";
 import { SourcingError } from "./core/types.js";
 
-export const INSTRUCTIONS = `Candidate sourcing: find people worldwide and their work email and LinkedIn profile, through Apollo, People Data Labs (PDL) and Hunter, with a local candidate database.
+export const INSTRUCTIONS = `Candidate sourcing: find people worldwide and their work email and LinkedIn profile, through Apollo, People Data Labs (PDL), Hunter, ContactOut and RocketReach, with a local candidate database.
 
 Workflow: sourcing_discover -> sourcing_inspect -> sourcing_run. Every person a run returns is saved and de-duplicated in the candidate database (by LinkedIn URL, email or provider id). Then use sourcing_find_contact on a candidate to get the email and LinkedIn URL, trying providers in order and stopping once found.
 - Discover, inspect, spend, and the candidates_* tools are free. sourcing_run and sourcing_find_contact can cost money on the user's own provider accounts.
@@ -148,12 +148,12 @@ export function createServer(config: Config, opts: { fetch?: typeof fetch } = {}
     {
       title: "Find a candidate's email and LinkedIn",
       description:
-        "For one saved candidate, try providers in order (default Apollo, Hunter, PDL) until the wanted contact details are found, spending at most maxCost in total. Skips providers that lack a key or enough identifying data. Can cost money: get approval first.",
+        "For one saved candidate, try providers in order (default Apollo, Hunter, ContactOut, RocketReach, PDL) until the wanted contact details are found, spending at most maxCost in total. Skips providers that lack a key or enough identifying data. Can cost money: get approval first.",
       inputSchema: {
         candidateId: z.string().min(1),
         want: z.array(z.enum(["work_email", "personal_email", "any_email", "linkedin"])).min(1).default(["work_email", "linkedin"]),
         maxCost: z.number().min(0).describe("Total USD this lookup may spend across providers."),
-        providers: z.array(z.enum(["apollo", "hunter", "pdl"])).optional().describe("Override the provider order."),
+        providers: z.array(z.enum(["apollo", "hunter", "contactout", "rocketreach", "pdl"])).optional().describe("Override the provider order."),
         verify: z.boolean().default(false).describe("Verify a found work email with Hunter (one more paid call)."),
         tag: z.string().min(1).max(128).optional(),
       },

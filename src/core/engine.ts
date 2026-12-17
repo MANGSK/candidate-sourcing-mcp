@@ -140,7 +140,7 @@ export class Engine {
     let result: Awaited<ReturnType<typeof def.execute>> | undefined;
     let error: string | null = null;
     try {
-      result = await def.execute(input, { apiKey, fetch: this.fetchImpl, signal: AbortSignal.timeout(this.config.timeoutMs) });
+      result = await def.execute(input, { apiKey, fetch: this.fetchImpl, signal: AbortSignal.timeout(this.config.timeoutMs), pollMs: this.config.pollMs });
     } catch (e: any) {
       status = e?.name === "TimeoutError" ? "TIMED_OUT" : "FAILED";
       error = String(e?.message ?? e);
@@ -206,6 +206,16 @@ export class Engine {
       if (c.linkedin_url) return { ...org, linkedin_url: c.linkedin_url };
       return null;
     }
+    if (provider === "contactout") {
+      if (!c.linkedin_url) return null;
+      return { profile: c.linkedin_url };
+    }
+    if (provider === "rocketreach") {
+      if (c.provider_ids.rocketreach) return { id: c.provider_ids.rocketreach };
+      if (c.linkedin_url) return { linkedin_url: c.linkedin_url };
+      if (name && c.company) return { name, current_employer: c.company };
+      return null;
+    }
     if (provider === "pdl") {
       if (c.provider_ids.pdl) return { pdl_id: c.provider_ids.pdl };
       if (c.linkedin_url) return { profile: c.linkedin_url };
@@ -217,7 +227,7 @@ export class Engine {
   }
 
   private enrichEndpoint(provider: string): string | null {
-    return { apollo: "/people/enrich", hunter: "/email-finder", pdl: "/person/enrich" }[provider] ?? null;
+    return ({ apollo: "/people/enrich", hunter: "/email-finder", pdl: "/person/enrich", contactout: "/people/linkedin", rocketreach: "/person/lookup" } as Record<string, string>)[provider] ?? null;
   }
 
   /**

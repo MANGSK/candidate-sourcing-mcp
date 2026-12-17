@@ -14,6 +14,7 @@ export interface Config {
   apiKeys: Record<string, string | undefined>;
   demo: boolean;
   timeoutMs: number;
+  pollMs: number;
 }
 
 function num(v: string | undefined, d: number): number {
@@ -36,9 +37,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dailyBudgetUsd: num(env.SOURCING_DAILY_BUDGET_USD, 5),
     monthlyBudgetUsd: num(env.SOURCING_MONTHLY_BUDGET_USD, 50),
     prices,
-    waterfall: (env.SOURCING_WATERFALL || "apollo,hunter,pdl").split(",").map((s) => s.trim()).filter(Boolean),
-    apiKeys: { APOLLO_API_KEY: env.APOLLO_API_KEY, PDL_API_KEY: env.PDL_API_KEY, HUNTER_API_KEY: env.HUNTER_API_KEY },
+    waterfall: (env.SOURCING_WATERFALL || "apollo,hunter,contactout,rocketreach,pdl").split(",").map((s) => s.trim()).filter(Boolean),
+    apiKeys: {
+      APOLLO_API_KEY: env.APOLLO_API_KEY,
+      PDL_API_KEY: env.PDL_API_KEY,
+      HUNTER_API_KEY: env.HUNTER_API_KEY,
+      CONTACTOUT_API_KEY: env.CONTACTOUT_API_KEY,
+      ROCKETREACH_API_KEY: env.ROCKETREACH_API_KEY,
+    },
     demo: env.SOURCING_DEMO === "1",
     timeoutMs: num(env.SOURCING_TIMEOUT_MS, 60_000),
+    pollMs: num(env.SOURCING_POLL_MS, 2_000),
   };
 }

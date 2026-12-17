@@ -1,7 +1,7 @@
 {
   "name": "candidate-sourcing-mcp",
   "version": "0.1.0",
-  "description": "Personal MCP server for sourcing candidates worldwide: search people, find work emails and LinkedIn profiles across Apollo, People Data Labs and Hunter, with spend controls and a local candidate database.",
+  "description": "Personal MCP server for sourcing candidates worldwide: search people, find work emails and LinkedIn profiles across Apollo, People Data Labs, Hunter, ContactOut and RocketReach, with spend controls and a local candidate database.",
   "type": "module",
   "main": "dist/src/index.js",
   "bin": {

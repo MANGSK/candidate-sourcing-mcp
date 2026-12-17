@@ -41,6 +41,8 @@ export interface ExecContext {
   apiKey: string;
   fetch: typeof fetch;
   signal: AbortSignal;
+  /** Delay between status polls for asynchronous provider lookups. */
+  pollMs: number;
 }
 
 export interface ExecResult {
