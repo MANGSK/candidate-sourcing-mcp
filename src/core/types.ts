@@ -80,6 +80,8 @@ export interface ProviderDef {
   name: string;
   /** Environment variable that holds the API key; null for providers that need none. */
   envKey: string | null;
+  /** How to configure the provider, when it is more than setting envKey. */
+  setup?: string;
   endpoints: EndpointDef<any>[];
 }
 

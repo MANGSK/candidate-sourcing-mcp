@@ -37,13 +37,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dailyBudgetUsd: num(env.SOURCING_DAILY_BUDGET_USD, 5),
     monthlyBudgetUsd: num(env.SOURCING_MONTHLY_BUDGET_USD, 50),
     prices,
-    waterfall: (env.SOURCING_WATERFALL || "apollo,hunter,contactout,rocketreach,pdl").split(",").map((s) => s.trim()).filter(Boolean),
+    waterfall: (env.SOURCING_WATERFALL || "apollo,hunter,snov,contactout,lusha,rocketreach,pdl").split(",").map((s) => s.trim()).filter(Boolean),
     apiKeys: {
       APOLLO_API_KEY: env.APOLLO_API_KEY,
       PDL_API_KEY: env.PDL_API_KEY,
       HUNTER_API_KEY: env.HUNTER_API_KEY,
       CONTACTOUT_API_KEY: env.CONTACTOUT_API_KEY,
       ROCKETREACH_API_KEY: env.ROCKETREACH_API_KEY,
+      LUSHA_API_KEY: env.LUSHA_API_KEY,
+      // Snov.io uses OAuth client credentials; kept internally as "clientId:clientSecret".
+      SNOV_API_KEY: env.SNOV_CLIENT_ID && env.SNOV_CLIENT_SECRET ? `${env.SNOV_CLIENT_ID}:${env.SNOV_CLIENT_SECRET}` : undefined,
     },
     demo: env.SOURCING_DEMO === "1",
     timeoutMs: num(env.SOURCING_TIMEOUT_MS, 60_000),

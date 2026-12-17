@@ -3,8 +3,10 @@ import { apollo } from "../providers/apollo.js";
 import { contactout } from "../providers/contactout.js";
 import { demo } from "../providers/demo.js";
 import { hunter } from "../providers/hunter.js";
+import { lusha } from "../providers/lusha.js";
 import { pdl } from "../providers/pdl.js";
 import { rocketreach } from "../providers/rocketreach.js";
+import { snov } from "../providers/snov.js";
 import type { Config } from "./config.js";
 import { type EndpointDef, type Price, type ProviderDef, SourcingError } from "./types.js";
 
@@ -22,7 +24,7 @@ export class Catalog {
   readonly providers: ProviderDef[];
 
   constructor(private config: Config) {
-    this.providers = [apollo, pdl, hunter, contactout, rocketreach, ...(config.demo ? [demo] : [])];
+    this.providers = [apollo, pdl, hunter, contactout, rocketreach, lusha, snov, ...(config.demo ? [demo] : [])];
   }
 
   provider(slug: string): ProviderDef | undefined {
@@ -87,7 +89,7 @@ export class Catalog {
       tags: def.tags,
       score: Math.round(score * 1000) / 1000,
       available: this.available(p),
-      ...(this.available(p) ? {} : { setup: `Set ${p.envKey} in the server's environment to enable ${p.name}.` }),
+      ...(this.available(p) ? {} : { setup: p.setup ?? `Set ${p.envKey} in the server's environment to enable ${p.name}.` }),
     }));
   }
 
@@ -105,7 +107,7 @@ export class Catalog {
       readonly: def.readonly,
       tags: def.tags,
       available: this.available(p),
-      ...(this.available(p) ? {} : { setup: `Set ${p.envKey} in the server's environment to enable ${p.name}.` }),
+      ...(this.available(p) ? {} : { setup: p.setup ?? `Set ${p.envKey} in the server's environment to enable ${p.name}.` }),
       docUrl: def.docUrl,
       hints: { "run this endpoint": `Call sourcing_run with {"provider":"${def.provider}","endpoint":"${def.endpoint}","input":{...}}`, ...def.hints },
     };

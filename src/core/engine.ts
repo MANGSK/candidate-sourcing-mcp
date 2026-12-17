@@ -87,7 +87,7 @@ export class Engine {
     const { provider, def } = this.catalog.get(p.provider, p.endpoint);
     const apiKey = this.catalog.apiKey(provider);
     if (!apiKey) {
-      throw new SourcingError("NOT_CONFIGURED", `${provider.name} is not configured. Set ${provider.envKey} in the MCP server's environment and restart it.`);
+      throw new SourcingError("NOT_CONFIGURED", `${provider.name} is not configured. ${provider.setup ?? `Set ${provider.envKey} in the MCP server's environment.`} Then restart the server.`);
     }
     if (p.idempotencyKey) {
       const prior = this.store.getRunByIdempotencyKey(p.idempotencyKey);
@@ -206,6 +206,21 @@ export class Engine {
       if (c.linkedin_url) return { ...org, linkedin_url: c.linkedin_url };
       return null;
     }
+    if (provider === "snov") {
+      if (!want.some((w) => w === "work_email" || w === "any_email")) return null;
+      if (!c.company_domain) return null;
+      if (c.first_name && lastOk) return { first_name: c.first_name, last_name: lastOk, domain: c.company_domain };
+      if (name && name.includes(" ")) return { full_name: name, domain: c.company_domain };
+      return null;
+    }
+    if (provider === "lusha") {
+      if (c.provider_ids.lusha) return { personId: c.provider_ids.lusha };
+      if (c.linkedin_url) return { linkedinUrl: c.linkedin_url };
+      if (c.first_name && lastOk && (c.company_domain || c.company)) {
+        return { firstName: c.first_name, lastName: lastOk, ...(c.company_domain ? { companyDomain: c.company_domain } : { companyName: c.company }) };
+      }
+      return null;
+    }
     if (provider === "contactout") {
       if (!c.linkedin_url) return null;
       return { profile: c.linkedin_url };
@@ -227,7 +242,7 @@ export class Engine {
   }
 
   private enrichEndpoint(provider: string): string | null {
-    return ({ apollo: "/people/enrich", hunter: "/email-finder", pdl: "/person/enrich", contactout: "/people/linkedin", rocketreach: "/person/lookup" } as Record<string, string>)[provider] ?? null;
+    return ({ apollo: "/people/enrich", hunter: "/email-finder", pdl: "/person/enrich", contactout: "/people/linkedin", rocketreach: "/person/lookup", lusha: "/person", snov: "/emails-by-name" } as Record<string, string>)[provider] ?? null;
   }
 
   /**
@@ -247,7 +262,7 @@ export class Engine {
         const endpoint = this.enrichEndpoint(slug);
         if (!endpoint) continue;
         if (!this.catalog.available(prov)) {
-          steps.push({ provider: slug, skipped: `not configured (${prov.envKey})` });
+          steps.push({ provider: slug, skipped: `not configured (${prov.setup ?? prov.envKey})` });
           continue;
         }
         const input = this.inputFor(slug, c, opts.want);

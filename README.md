@@ -1,6 +1,6 @@
 # candidate-sourcing-mcp
 
-A personal MCP server for sourcing candidates worldwide, across Apollo, People Data Labs, Hunter, ContactOut and RocketReach. Ask your AI assistant (Claude Desktop, Claude Code, Cursor and others) to *find senior Go engineers in Berlin and Warsaw*, then *get work emails and LinkedIn profiles for the top 10*. It searches people databases, works through providers in turn until it finds each person's email, keeps every candidate in a local database, and never spends past the limits you set.
+A personal MCP server for sourcing candidates worldwide, across Apollo, People Data Labs, Hunter, Snov.io, ContactOut, Lusha and RocketReach. Ask your AI assistant (Claude Desktop, Claude Code, Cursor and others) to *find senior Go engineers in Berlin and Warsaw*, then *get work emails and LinkedIn profiles for the top 10*. It searches people databases, works through providers in turn until it finds each person's email, keeps every candidate in a local database, and never spends past the limits you set.
 
 It is modeled on Monid's agent-facing design (discover → inspect → run, cost caps, repeat-safe runs, hints) but cut down for one user. You use **your own provider accounts and keys**, so there is no wallet, markup or multi-tenant layer.
 
@@ -11,7 +11,7 @@ It is modeled on Monid's agent-facing design (discover → inspect → run, cost
 | `sourcing_discover` | free | Search the endpoint catalog in plain words; shows price and whether the key is set |
 | `sourcing_inspect` | free | An endpoint's input JSON schema, price and billing notes |
 | `sourcing_run` | paid* | Call an endpoint; every person returned is saved and de-duplicated |
-| `sourcing_find_contact` | paid* | For one candidate: try Apollo → Hunter → ContactOut → RocketReach → PDL until the email/LinkedIn is found, within `maxCost` |
+| `sourcing_find_contact` | paid* | For one candidate: try Apollo → Hunter → Snov.io → ContactOut → Lusha → RocketReach → PDL until the email/LinkedIn is found, within `maxCost` |
 | `sourcing_get_run` / `sourcing_list_runs` | free | Run history, raw provider output (in slices) |
 | `sourcing_spend` | free | Spend today and this month against your budgets |
 | `candidates_list` / `_get` / `_update` | free | Your candidate pipeline: filter, status, notes, project |
@@ -31,13 +31,15 @@ It is modeled on Monid's agent-facing design (discover → inspect → run, cost
 | Hunter.io (`HUNTER_API_KEY`) | `/email-finder` | Name + company domain → work email with confidence | $0.03 per email found |
 | | `/email-verifier` | Will this address deliver? | $0.01 per call |
 | ContactOut (`CONTACTOUT_API_KEY`) | `/people/linkedin` | LinkedIn URL → work and personal emails (phones optional) | $0.10 per email found, +$0.10 when phones found |
+| Snov.io (`SNOV_CLIENT_ID` + `SNOV_CLIENT_SECRET`) | `/emails-by-name` | Name + company domain → work email with an SMTP check (polls Snov.io's task until done) | $0.02 per email returned |
+| Lusha (`LUSHA_API_KEY`) | `/person` | LinkedIn URL, email, or name + employer → graded work/private emails and mobile/direct phones (do-not-call numbers dropped) | $0.15 per charged lookup |
 | RocketReach (`ROCKETREACH_API_KEY`) | `/person/search` | Find people by title, location, employer, skills, any facet | $0 |
 | | `/person/lookup` | Verified emails and phones for one person (id, LinkedIn URL, email, or name + employer); polls until RocketReach finishes | $0.40 per lookup with contact details |
 
 The prices are **placeholders**. Put what you actually pay on your plans in `~/.candidate-sourcing/prices.json`, so budgets and `maxCost` are accurate:
 
 ```json
-{ "apollo /people/enrich": 0.025, "pdl /person/enrich": 0.10, "hunter /email-finder": 0.0245, "contactout /people/linkedin": 0.08, "rocketreach /person/lookup": 0.35 }
+{ "apollo /people/enrich": 0.025, "pdl /person/enrich": 0.10, "hunter /email-finder": 0.0245, "contactout /people/linkedin": 0.08, "rocketreach /person/lookup": 0.35, "lusha /person": 0.12, "snov /emails-by-name": 0.015 }
 ```
 
 You only need the providers you want. Endpoints without a key show `available: false` and are skipped by `sourcing_find_contact`. A good cheap start is **Apollo alone**: free search plus one credit per email.
@@ -45,8 +47,8 @@ You only need the providers you want. Endpoints without a key show `available: f
 ### Choosing providers
 
 - **Finding people:** Apollo search (free), RocketReach search, or PDL for skill-based search and SQL.
-- **Work emails:** Apollo enrichment, then Hunter (cheap, needs the company domain).
-- **From a LinkedIn URL:** ContactOut is the most direct; RocketReach also returns grade-rated, SMTP-checked emails and phones.
+- **Work emails:** Apollo enrichment, then Hunter or Snov.io (both cheap; they need the name and company domain).
+- **From a LinkedIn URL:** ContactOut is the most direct; Lusha and RocketReach also return graded emails and phone numbers.
 - `sourcing_find_contact` skips any provider that lacks a key or the data it needs (ContactOut needs a LinkedIn URL), and stops at the first one that finds what you asked for.
 
 ## Setup
@@ -81,6 +83,9 @@ Add to your MCP config (Claude Desktop: `claude_desktop_config.json`; Claude Cod
         "PDL_API_KEY": "…",
         "CONTACTOUT_API_KEY": "…",
         "ROCKETREACH_API_KEY": "…",
+        "LUSHA_API_KEY": "…",
+        "SNOV_CLIENT_ID": "…",
+        "SNOV_CLIENT_SECRET": "…",
         "SOURCING_DAILY_BUDGET_USD": "5",
         "SOURCING_MONTHLY_BUDGET_USD": "50"
       }
@@ -93,13 +98,14 @@ Add to your MCP config (Claude Desktop: `claude_desktop_config.json`; Claude Cod
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APOLLO_API_KEY`, `PDL_API_KEY`, `HUNTER_API_KEY`, `CONTACTOUT_API_KEY`, `ROCKETREACH_API_KEY` | none | Provider keys; any subset |
+| `APOLLO_API_KEY`, `PDL_API_KEY`, `HUNTER_API_KEY`, `CONTACTOUT_API_KEY`, `ROCKETREACH_API_KEY`, `LUSHA_API_KEY` | none | Provider keys; any subset |
+| `SNOV_CLIENT_ID`, `SNOV_CLIENT_SECRET` | none | Snov.io API credentials (Snov.io → Settings → API); both are needed |
 | `SOURCING_DAILY_BUDGET_USD` / `SOURCING_MONTHLY_BUDGET_USD` | 5 / 50 | Runs that would pass these are `BLOCKED` before the provider is called |
-| `SOURCING_WATERFALL` | `apollo,hunter,contactout,rocketreach,pdl` | Provider order for `sourcing_find_contact` (cheapest first by default) |
+| `SOURCING_WATERFALL` | `apollo,hunter,snov,contactout,lusha,rocketreach,pdl` | Provider order for `sourcing_find_contact` (cheapest first by default) |
 | `SOURCING_DATA_DIR` | `~/.candidate-sourcing` | Database, `prices.json`, CSV exports |
 | `SOURCING_PRICES_FILE` | `<data dir>/prices.json` | Price overrides |
 | `SOURCING_TIMEOUT_MS` | 60000 | Per-call timeout (`TIMED_OUT`) |
-| `SOURCING_POLL_MS` | 2000 | Delay between RocketReach lookup status checks |
+| `SOURCING_POLL_MS` | 2000 | Delay between status checks for RocketReach lookups and Snov.io tasks |
 | `SOURCING_DEMO` | off | `1` adds a `demo` provider with fake example.com people, for trying it without keys |
 
 ## Example session
@@ -136,7 +142,8 @@ Added for recruiting: a candidate database with de-duplication, pipeline status,
 
 ## Ideas for later
 
-- More providers: Lusha, Kaspr, Snov.io, and Monid itself as one more upstream.
+- More providers: Kaspr, Prospeo, and Monid itself as one more upstream.
+- Lusha's and Snov.io's prospecting search APIs, to find people as well as enrich them.
 - ContactOut's free status checks (is there a work email for this profile?) before spending a credit.
 - A `/v1` Streamable HTTP transport with a bearer token, to use it from claude.ai or your phone.
 - Bulk enrichment endpoints (Apollo `bulk_match`, PDL bulk) for big batches.

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { errorText, qs, requestJson } from "../core/http.js";
+import { errorText, qs, requestJson, sleep } from "../core/http.js";
 import { canonicalLinkedin, domainOf, emptyCandidate, pushEmail, pushPhone, str } from "../core/normalize.js";
 import type { CandidateEmail, CandidateRecord, ExecContext, EndpointDef, ProviderDef } from "../core/types.js";
 
@@ -45,14 +45,6 @@ function toCandidate(p: any, withContacts: boolean): CandidateRecord {
 }
 
 const headers = (apiKey: string) => ({ "Api-Key": apiKey, "Content-Type": "application/json", Accept: "application/json" });
-
-function sleep(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    const t = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => (clearTimeout(t), reject(signal.reason)), { once: true });
-  });
-}
 
 const searchInput = z.object({
   current_title: z.array(z.string().min(1)).max(10).optional().describe("Current job titles, e.g. ['data scientist']."),

@@ -35,3 +35,12 @@ export function errorText(json: any, status: number): string | undefined {
   if (e) return JSON.stringify(e).slice(0, 500);
   return `HTTP ${status}`;
 }
+
+/** Waits ms, or rejects early when the signal aborts (the run's timeout). */
+export function sleep(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(t), reject(signal.reason)), { once: true });
+  });
+}
