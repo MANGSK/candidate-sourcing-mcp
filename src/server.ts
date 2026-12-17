@@ -13,7 +13,7 @@ export const INSTRUCTIONS = `Candidate sourcing: find people worldwide and their
 Workflow: sourcing_discover -> sourcing_inspect -> sourcing_run. Every person a run returns is saved and de-duplicated in the candidate database (by LinkedIn URL, email or provider id). Then use sourcing_find_contact on a candidate to get the email and LinkedIn URL, trying providers in order and stopping once found.
 - Discover, inspect, spend, and the candidates_* tools are free. sourcing_run and sourcing_find_contact can cost money on the user's own provider accounts.
 - Before the first paid call of a task, tell the user the endpoint, input and estimated cost (price x units) and get a yes. Always pass maxCost. Start with small page sizes (10).
-- Apollo /people/search is free: prefer it for finding people, then enrich only the candidates the user wants.
+- Apollo /people/search and Lusha /prospecting/search are free: prefer them for finding people, then enrich only the candidates the user wants. To source from specific companies, use Snov.io /prospects-by-domain.
 - A BLOCKED run means a budget stopped it: tell the user, do not retry unchanged.
 - providerResponse.httpStatus 404 usually means no match (not billed). Empty results mean this provider lacks the data, not that it does not exist; try the next provider within budget.
 - Personal data: use contact details only for recruiting outreach. When the user asks to forget someone, call candidates_delete with purgeRuns true. Do not scrape LinkedIn; the providers here supply LinkedIn URLs.`;

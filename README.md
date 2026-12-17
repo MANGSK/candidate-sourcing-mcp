@@ -31,8 +31,12 @@ It is modeled on Monid's agent-facing design (discover → inspect → run, cost
 | Hunter.io (`HUNTER_API_KEY`) | `/email-finder` | Name + company domain → work email with confidence | $0.03 per email found |
 | | `/email-verifier` | Will this address deliver? | $0.01 per call |
 | ContactOut (`CONTACTOUT_API_KEY`) | `/people/linkedin` | LinkedIn URL → work and personal emails (phones optional) | $0.10 per email found, +$0.10 when phones found |
-| Snov.io (`SNOV_CLIENT_ID` + `SNOV_CLIENT_SECRET`) | `/emails-by-name` | Name + company domain → work email with an SMTP check (polls Snov.io's task until done) | $0.02 per email returned |
-| Lusha (`LUSHA_API_KEY`) | `/person` | LinkedIn URL, email, or name + employer → graded work/private emails and mobile/direct phones (do-not-call numbers dropped) | $0.15 per charged lookup |
+| Snov.io (`SNOV_CLIENT_ID` + `SNOV_CLIENT_SECRET`) | `/prospects-by-domain` | People at a company (domain, optional job titles) with LinkedIn URLs | $0.02 per request |
+| | `/prospect-email` | Work email for a person from `/prospects-by-domain` | $0.02 per email found |
+| | `/emails-by-name` | Name + company domain → work email with an SMTP check | $0.02 per email returned |
+| Lusha (`LUSHA_API_KEY`) | `/prospecting/search` | Find people by title, location, seniority, department, worldwide | $0 |
+| | `/prospecting/enrich` | Reveal emails and phones for up to 25 people from a Lusha search | $0.15 per contact revealed |
+| | `/person` | LinkedIn URL, email, or name + employer → graded work/private emails and mobile/direct phones (do-not-call numbers dropped) | $0.15 per charged lookup |
 | RocketReach (`ROCKETREACH_API_KEY`) | `/person/search` | Find people by title, location, employer, skills, any facet | $0 |
 | | `/person/lookup` | Verified emails and phones for one person (id, LinkedIn URL, email, or name + employer); polls until RocketReach finishes | $0.40 per lookup with contact details |
 
@@ -46,10 +50,11 @@ You only need the providers you want. Endpoints without a key show `available: f
 
 ### Choosing providers
 
-- **Finding people:** Apollo search (free), RocketReach search, or PDL for skill-based search and SQL.
+- **Finding people:** Apollo or Lusha search (both free), RocketReach search, or PDL for skill-based search and SQL.
+- **People at specific companies:** Snov.io `/prospects-by-domain` (e.g. engineers at razorpay.com).
 - **Work emails:** Apollo enrichment, then Hunter or Snov.io (both cheap; they need the name and company domain).
 - **From a LinkedIn URL:** ContactOut is the most direct; Lusha and RocketReach also return graded emails and phone numbers.
-- `sourcing_find_contact` skips any provider that lacks a key or the data it needs (ContactOut needs a LinkedIn URL), and stops at the first one that finds what you asked for.
+- `sourcing_find_contact` skips any provider that lacks a key or the data it needs (ContactOut needs a LinkedIn URL), and stops at the first one that finds what you asked for. People found by a Lusha or Snov.io search are looked up by the id that search gave them, which is more exact than matching by name.
 
 ## Setup
 
@@ -143,7 +148,7 @@ Added for recruiting: a candidate database with de-duplication, pipeline status,
 ## Ideas for later
 
 - More providers: Kaspr, Prospeo, and Monid itself as one more upstream.
-- Lusha's and Snov.io's prospecting search APIs, to find people as well as enrich them.
+- Snov.io's database search (filters across all companies), once its filter format is confirmed.
 - ContactOut's free status checks (is there a work email for this profile?) before spending a credit.
 - A `/v1` Streamable HTTP transport with a bearer token, to use it from claude.ai or your phone.
 - Bulk enrichment endpoints (Apollo `bulk_match`, PDL bulk) for big batches.

@@ -241,6 +241,23 @@ export class Engine {
     return null;
   }
 
+  /**
+   * Which endpoint and input to use for a provider. An id from that provider's own
+   * search (Lusha prospecting, Snov.io prospects) is the most exact handle, so it wins.
+   */
+  private callFor(provider: string, c: StoredCandidate, want: string[]): { endpoint: string; input: Record<string, unknown> } | null {
+    if (provider === "lusha" && !c.provider_ids.lusha && c.provider_ids.lusha_prospect) {
+      const i = c.provider_ids.lusha_prospect.indexOf(":");
+      return { endpoint: "/prospecting/enrich", input: { requestId: c.provider_ids.lusha_prospect.slice(0, i), contactIds: [c.provider_ids.lusha_prospect.slice(i + 1)] } };
+    }
+    if (provider === "snov" && c.provider_ids.snov_prospect && want.some((w) => w === "work_email" || w === "any_email")) {
+      return { endpoint: "/prospect-email", input: { prospect_hash: c.provider_ids.snov_prospect } };
+    }
+    const endpoint = this.enrichEndpoint(provider);
+    const input = endpoint ? this.inputFor(provider, c, want) : null;
+    return endpoint && input ? { endpoint, input } : null;
+  }
+
   private enrichEndpoint(provider: string): string | null {
     return ({ apollo: "/people/enrich", hunter: "/email-finder", pdl: "/person/enrich", contactout: "/people/linkedin", rocketreach: "/person/lookup", lusha: "/person", snov: "/emails-by-name" } as Record<string, string>)[provider] ?? null;
   }
@@ -259,17 +276,17 @@ export class Engine {
     if (!hasWanted(c, opts.want)) {
       for (const slug of order) {
         const prov = this.catalog.provider(slug)!;
-        const endpoint = this.enrichEndpoint(slug);
-        if (!endpoint) continue;
+        if (!this.enrichEndpoint(slug)) continue;
         if (!this.catalog.available(prov)) {
           steps.push({ provider: slug, skipped: `not configured (${prov.setup ?? prov.envKey})` });
           continue;
         }
-        const input = this.inputFor(slug, c, opts.want);
-        if (!input) {
+        const call = this.callFor(slug, c, opts.want);
+        if (!call) {
           steps.push({ provider: slug, skipped: "not enough identifying data for this provider" });
           continue;
         }
+        const { endpoint, input } = call;
         const remaining = fromMicros(toMicros(opts.maxCost) - toMicros(spent));
         try {
           const r: any = await this.run({ provider: slug, endpoint, input, maxCost: remaining, tag: opts.tag, targetCandidateId: c.id });
